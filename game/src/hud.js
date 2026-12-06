@@ -40,6 +40,15 @@ function drawTopRail(ctx, state) {
   ctx.fillStyle = fuel > 30 ? '#ffffff' : PALETTE.vermilion;
   ctx.fillText(String(Math.round(fuel)), 420, 44);
 
+  // Rev 4 low-fuel warning: under the bar, vermilion, pulsing on the
+  // deterministic mission tick (blinks 1/s in live play; full-on in staged
+  // shots whose tick % 60 < 30). Points the player at the recovery move.
+  if (fuel < 30) {
+    ctx.font = 'bold 11px monospace';
+    ctx.fillStyle = (state.tick % 60) < 30 ? PALETTE.vermilion : 'rgba(232,90,79,0.45)';
+    ctx.fillText('⚠ LOW FUEL — SKIM A CRYO PLUME', 210, 58);
+  }
+
   // FLARE CLOCK: mm:ss + arc.
   ctx.font = 'bold 12px monospace';
   ctx.fillStyle = '#dfe9ff';

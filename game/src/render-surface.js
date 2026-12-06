@@ -54,6 +54,36 @@ function drawSky(ctx, state) {
 }
 
 function drawRidge(ctx, state) {
+  // Rev 6: faint warm amber atmospheric limb glow behind the distant ridges
+  // — the surface sky-to-ground silhouette reads with instant atmospheric
+  // separation at 250px. Radial falloff so it never bands; drawn first so
+  // every ridge silhouettes over it, and far enough from the parent giant
+  // (790,190) that the giant stays clean.
+  const haze = ctx.createRadialGradient(510, 455, 20, 510, 455, 400);
+  haze.addColorStop(0, 'rgba(242,164,60,0.22)');
+  haze.addColorStop(0.55, 'rgba(242,164,60,0.08)');
+  haze.addColorStop(1, 'rgba(242,164,60,0)');
+  ctx.fillStyle = haze;
+  ctx.fillRect(0, 72, 1012, 500);
+  // Rev 5: two distant layered horizon ridge silhouettes — depth as
+  // BACKGROUND layers in the sky band, never foreground clutter. Each sits
+  // higher and paler than the last; the far ridge and the near ridge draw
+  // over them, and the fork signs sit over all of it.
+  const distant = [
+    { base: 430, amp: 12, c1: 210, c2: 97, tone: 'rgba(46,34,64,0.5)' },
+    { base: 465, amp: 14, c1: 150, c2: 71, tone: 'rgba(34,24,48,0.65)' },
+  ];
+  for (const d of distant) {
+    ctx.fillStyle = d.tone;
+    ctx.beginPath();
+    ctx.moveTo(0, 712);
+    for (let x = 0; x <= 1012; x += 16) {
+      ctx.lineTo(x, d.base - d.amp * Math.cos(x / d.c1) - 7 * Math.sin(x / d.c2));
+    }
+    ctx.lineTo(1012, 712);
+    ctx.closePath();
+    ctx.fill();
+  }
   // Far ridge silhouette.
   ctx.fillStyle = '#241a2e';
   ctx.beginPath();
@@ -167,20 +197,37 @@ function drawRidge(ctx, state) {
     ctx.closePath();
     ctx.fill();
   }
+  // Rev 4: matching teal chevrons on the shelf branch (pointing up-track,
+  // toward the safe fork) so both branches read as driven routes at a glance.
+  ctx.fillStyle = 'rgba(63,224,197,0.85)';
+  for (let i = 0; i < 4; i += 1) {
+    const x = PLAY_CX - 60 - i * 26;
+    const y = ridgeY(-60 - i * 26) + 2;
+    ctx.beginPath();
+    ctx.moveTo(x + 10, y);
+    ctx.lineTo(x, y + 8);
+    ctx.lineTo(x + 10, y + 16);
+    ctx.lineTo(x + 5, y + 8);
+    ctx.closePath();
+    ctx.fill();
+  }
 }
 
 function forkSign(ctx, x, y, node, locked, done) {
   const label = `${node.label}  −${node.cost} PWR  +${node.yield} DATA`;
-  ctx.font = 'bold 13px monospace';
+  ctx.font = 'bold 14px monospace';
   const w = ctx.measureText(label).width + 18;
   ctx.fillStyle = 'rgba(7,11,20,0.92)';
-  ctx.fillRect(x - w / 2, y - 80, w, 26);
+  // Rev 5: plate floats 12px higher (y-92..y-66) so the +25% rover's mast
+  // and drill ring clear its bottom edge; the VAULT LOCKED denial text
+  // moves up the same 12px to keep its 12px clearance above the plate.
+  ctx.fillRect(x - w / 2, y - 92, w, 26);
   ctx.strokeStyle = done ? PALETTE.teal : locked ? PALETTE.vermilion : PALETTE.brass;
-  ctx.lineWidth = 2;
-  ctx.strokeRect(x - w / 2, y - 80, w, 26);
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(x - w / 2, y - 92, w, 26);
   ctx.fillStyle = done ? PALETTE.teal : locked ? PALETTE.vermilion : PALETTE.brass;
   ctx.textAlign = 'center';
-  ctx.fillText(done ? `✓ ${label}` : locked ? `🔒 ${label} · NEEDS DRILL MK.II` : label, x, y - 62);
+  ctx.fillText(done ? `✓ ${label}` : locked ? `🔒 ${label} · NEEDS DRILL MK.II` : label, x, y - 74);
   ctx.textAlign = 'left';
   // Node marker: diamond + ring.
   ctx.save();
@@ -199,83 +246,89 @@ function forkSign(ctx, x, y, node, locked, done) {
 function drawLander(ctx, state) {
   const x = 150;
   const y = ridgeY(-360) - 6;
+  // Rev 5: +25% — the whole lander scales about its base point, so the feet
+  // stay on the ridge line. All coordinates below are relative to (x, y).
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(1.25, 1.25);
   ctx.fillStyle = '#8a94a8';
   ctx.strokeStyle = PALETTE.brass;
   ctx.lineWidth = 2;
   // Double-strut tripod legs.
   for (const side of [-1, 1]) {
     ctx.beginPath();
-    ctx.moveTo(x + side * 34, y);
-    ctx.lineTo(x + side * 12, y - 44);
-    ctx.moveTo(x + side * 28, y);
-    ctx.lineTo(x + side * 8, y - 44);
+    ctx.moveTo(side * 34, 0);
+    ctx.lineTo(side * 12, -44);
+    ctx.moveTo(side * 28, 0);
+    ctx.lineTo(side * 8, -44);
     ctx.stroke();
   }
   // Thruster bell under the capsule.
   ctx.fillStyle = '#3a3f4a';
   ctx.beginPath();
-  ctx.moveTo(x - 12, y - 44);
-  ctx.lineTo(x + 12, y - 44);
-  ctx.lineTo(x + 18, y - 24);
-  ctx.lineTo(x - 18, y - 24);
+  ctx.moveTo(-12, -44);
+  ctx.lineTo(12, -44);
+  ctx.lineTo(18, -24);
+  ctx.lineTo(-18, -24);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
   ctx.fillStyle = 'rgba(242,184,75,0.85)';
   ctx.beginPath();
-  ctx.moveTo(x - 18, y - 24);
-  ctx.lineTo(x + 18, y - 24);
-  ctx.lineTo(x + 14, y - 18);
-  ctx.lineTo(x - 14, y - 18);
+  ctx.moveTo(-18, -24);
+  ctx.lineTo(18, -24);
+  ctx.lineTo(14, -18);
+  ctx.lineTo(-14, -18);
   ctx.closePath();
   ctx.fill();
   // Capsule with panel lines and brass trim.
   ctx.fillStyle = '#9aa4b8';
   ctx.beginPath();
-  ctx.moveTo(x - 28, y - 44);
-  ctx.lineTo(x + 28, y - 44);
-  ctx.lineTo(x + 18, y - 78);
-  ctx.lineTo(x - 18, y - 78);
+  ctx.moveTo(-28, -44);
+  ctx.lineTo(28, -44);
+  ctx.lineTo(18, -78);
+  ctx.lineTo(-18, -78);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
   ctx.strokeStyle = 'rgba(11,18,32,0.6)';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.moveTo(x - 25, y - 56);
-  ctx.lineTo(x + 25, y - 56);
-  ctx.moveTo(x - 21, y - 68);
-  ctx.lineTo(x + 21, y - 68);
+  ctx.moveTo(-25, -56);
+  ctx.lineTo(25, -56);
+  ctx.moveTo(-21, -68);
+  ctx.lineTo(21, -68);
   ctx.stroke();
   // Viewport.
   ctx.fillStyle = PALETTE.teal;
   ctx.beginPath();
-  ctx.arc(x, y - 62, 6, 0, 6.2832);
+  ctx.arc(0, -62, 6, 0, 6.2832);
   ctx.fill();
   ctx.strokeStyle = PALETTE.brass;
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.arc(x, y - 62, 6, 0, 6.2832);
+  ctx.arc(0, -62, 6, 0, 6.2832);
   ctx.stroke();
   // Dish antenna + blinking beacon on the capsule roof.
   ctx.strokeStyle = PALETTE.brass;
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(x - 8, y - 78);
-  ctx.lineTo(x - 14, y - 94);
+  ctx.moveTo(-8, -78);
+  ctx.lineTo(-14, -94);
   ctx.stroke();
   ctx.fillStyle = '#c9c2ae';
   ctx.beginPath();
-  ctx.ellipse(x - 16, y - 96, 9, 4, -0.5, 0, 6.2832);
+  ctx.ellipse(-16, -96, 9, 4, -0.5, 0, 6.2832);
   ctx.fill();
   ctx.stroke();
   ctx.fillStyle = state.tick % 60 < 30 ? PALETTE.vermilion : '#7a1f1a';
   ctx.beginPath();
-  ctx.arc(x + 12, y - 82, 4, 0, 6.2832);
+  ctx.arc(12, -82, 4, 0, 6.2832);
   ctx.fill();
   ctx.font = 'bold 11px monospace';
   ctx.fillStyle = '#dfe9ff';
-  ctx.fillText('LANDER', x - 24, y + 16);
+  ctx.fillText('LANDER', -24, 16);
+  ctx.restore();
 }
 
 function drawRover(ctx, state) {
@@ -291,11 +344,34 @@ function drawRover(ctx, state) {
     ctx.fill();
   }
   ctx.globalAlpha = 1;
+  // Rev 4: tread ruts from the lander to the rover — the driven path reads
+  // as a journey across the ridge at thumbnail scale.
+  ctx.strokeStyle = 'rgba(12,8,6,0.7)';
+  ctx.lineWidth = 5;
+  ctx.setLineDash([6, 10]);
+  ctx.beginPath();
+  for (let rx = -360; rx <= s.roverX; rx += 12) {
+    const ry = ridgeY(rx) + 2;
+    if (rx === -360) ctx.moveTo(PLAY_CX + rx, ry);
+    else ctx.lineTo(PLAY_CX + rx, ry);
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
   const drilling = s.drilling !== null;
   // ACTIVE luminous vertical core-drill beam + rising sparks at the drill point.
+  // Rev 5: beam sits at the scaled drill-bit tip (local (38,-6) x 1.5625).
   if (drilling) {
-    const bx = x + 47;
-    const by = y - 8;
+    const bx = x + 59;
+    const by = y - 11;
+    // Rev 4: ground-glow pool where the beam meets the ridge — the drill
+    // strike reads as a hot spot even at thumbnail scale.
+    const glow = ctx.createRadialGradient(bx, y + 24, 0, bx, y + 24, 34);
+    glow.addColorStop(0, 'rgba(63,224,197,0.5)');
+    glow.addColorStop(1, 'rgba(63,224,197,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.ellipse(bx, y + 24, 34, 10, 0, 0, 6.2832);
+    ctx.fill();
     ctx.strokeStyle = 'rgba(63,224,197,0.4)';
     ctx.lineWidth = 13;
     ctx.beginPath();
@@ -326,8 +402,10 @@ function drawRover(ctx, state) {
     ctx.globalAlpha = 1;
   }
   ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(1.25, 1.25);
+  ctx.translate(x, y - 2);
+  // Rev 5: rover +25% (1.25 -> 1.5625) so Gimble-2 reads at 250px; the -2
+  // keeps the wheel bottoms on the ridge line after the scale.
+  ctx.scale(1.5625, 1.5625);
   // Six wheels with hub spokes.
   ctx.fillStyle = '#14100c';
   ctx.strokeStyle = PALETTE.brass;
@@ -385,46 +463,48 @@ function drawRover(ctx, state) {
   ctx.stroke();
   ctx.restore();
   ctx.restore();
-  // Mast + beacon (unscaled: fixed height keeps the VAULT LOCKED denial text
-  // and fork-sign clearances from Rev 1 intact).
+  // Mast + beacon (Rev 5: anchored to the taller 1.5625 chassis top, kept
+  // short so it clears the fork-sign plate raised in forkSign).
   ctx.strokeStyle = PALETTE.brass;
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(x - 10, y - 37);
-  ctx.lineTo(x - 10, y - 44);
+  ctx.moveTo(x - 10, y - 47);
+  ctx.lineTo(x - 10, y - 54);
   ctx.stroke();
   ctx.fillStyle = state.tick % 60 < 30 ? PALETTE.vermilion : '#7a1f1a';
   ctx.beginPath();
-  ctx.arc(x - 10, y - 44, 4, 0, 6.2832);
+  ctx.arc(x - 10, y - 54, 4, 0, 6.2832);
   ctx.fill();
   // Drill progress ring beside the rover (clear of the fork sign above it).
+  // Rev 5: moved out to the scaled drill-arm tip, radius 20.
   if (s.drilling) {
     ctx.strokeStyle = 'rgba(63,224,197,0.4)';
     ctx.lineWidth = 5;
     ctx.beginPath();
-    ctx.arc(x + 52, y - 30, 16, 0, 6.2832);
+    ctx.arc(x + 65, y - 37, 20, 0, 6.2832);
     ctx.stroke();
     ctx.strokeStyle = PALETTE.teal;
     ctx.beginPath();
-    ctx.arc(x + 52, y - 30, 16, -1.5708, -1.5708 + s.drillT * 6.2832);
+    ctx.arc(x + 65, y - 37, 20, -1.5708, -1.5708 + s.drillT * 6.2832);
     ctx.stroke();
     ctx.font = 'bold 12px monospace';
     ctx.fillStyle = PALETTE.teal;
     ctx.textAlign = 'left';
     // Label sits right of the progress ring, clear of the vault sign above it.
-    ctx.fillText('DRILLING…', x + 74, y - 26);
+    ctx.fillText('DRILLING…', x + 92, y - 33);
   }
   if (s.drillDenied) {
     ctx.font = 'bold 13px monospace';
     ctx.fillStyle = PALETTE.vermilion;
     ctx.textAlign = 'center';
-    // Centered ABOVE the vault sign (y-92): the sign spans y-80..y-54, so the
-    // text baseline sits 12px clear of the sign top in open sky. It cannot go
-    // below the sign — only 8px separate the sign bottom (y-54) from the mast
-    // beacon top (y-46) — and it cannot go right of the ring like DRILLING…
-    // did: at 41 chars it is ~320px wide. Rover x varies ±34px near the node,
-    // so clearance above the sign stays ≥7px in every denial frame.
-    ctx.fillText('VAULT LOCKED — CORE DRILL MK.II REQUIRED', x, y - 92);
+    // Centered ABOVE the vault sign (y-92): the sign spans y-92..y-66 after
+    // the Rev 5 lift, so the text baseline sits 12px clear of the sign top
+    // in open sky. It cannot go below the sign — only 8px separate the sign
+    // bottom (y-66) from the mast beacon top (y-58) — and it cannot go right
+    // of the ring like DRILLING… did: at 41 chars it is ~320px wide. Rover x
+    // varies ±34px near the node, so clearance above the sign stays ≥7px in
+    // every denial frame.
+    ctx.fillText('VAULT LOCKED — CORE DRILL MK.II REQUIRED', x, y - 104);
     ctx.textAlign = 'left';
   }
 }

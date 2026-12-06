@@ -88,6 +88,44 @@ function drawRings(ctx, state) {
       ctx.fillText(ringLabel(i), CENTER.x + 6, CENTER.y - RINGS[i] + 14);
     }
   }
+  // Rev 6 (cover only): warm radial central star corona — the tiny centre
+  // dot becomes a golden-amber spatial anchor with subtle flare rays,
+  // matching the warmth that helped STARLIT win at 250px. World space,
+  // inside the camera transform, drawn behind the worlds.
+  if (state.shot === 'cover-flight') {
+    const corona = ctx.createRadialGradient(CENTER.x, CENTER.y, 0, CENTER.x, CENTER.y, 130);
+    corona.addColorStop(0, 'rgba(242,184,75,0.30)');
+    corona.addColorStop(0.5, 'rgba(242,184,75,0.10)');
+    corona.addColorStop(1, 'rgba(242,184,75,0)');
+    ctx.fillStyle = corona;
+    ctx.beginPath();
+    ctx.arc(CENTER.x, CENTER.y, 130, 0, 6.2832);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(242,184,75,0.13)';
+    ctx.lineWidth = 2;
+    for (const a of [0.3, 1.1, 2.2, 3.4, 4.4, 5.5]) {
+      ctx.beginPath();
+      ctx.moveTo(CENTER.x + Math.cos(a) * 18, CENTER.y + Math.sin(a) * 18);
+      ctx.lineTo(CENTER.x + Math.cos(a) * 95, CENTER.y + Math.sin(a) * 95);
+      ctx.stroke();
+    }
+    // Rev 7: brighter inner core — a crisp warm ivory-gold disc (r=12) +
+    // 0.36 inner halo (r=40) so the star reads as a vivid spatial anchor
+    // even at 256x160, without competing with AURIC. The outer falloff
+    // stays soft (the 0.30 gradient above). Drawn before the beacon ring,
+    // which keeps its brass outline on top of the disc.
+    const core = ctx.createRadialGradient(CENTER.x, CENTER.y, 0, CENTER.x, CENTER.y, 40);
+    core.addColorStop(0, 'rgba(255,236,190,0.36)');
+    core.addColorStop(1, 'rgba(255,236,190,0)');
+    ctx.fillStyle = core;
+    ctx.beginPath();
+    ctx.arc(CENTER.x, CENTER.y, 40, 0, 6.2832);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,236,190,0.9)';
+    ctx.beginPath();
+    ctx.arc(CENTER.x, CENTER.y, 12, 0, 6.2832);
+    ctx.fill();
+  }
   // Centre beacon: the HELIOVANE astrolabe hub.
   ctx.strokeStyle = PALETTE.brass;
   ctx.lineWidth = 2;
@@ -253,13 +291,29 @@ function planetTexture(w, index) {
   return c;
 }
 
-// Label plate + nudge (fix f): a name/data line is drawn on an opaque dark
-// plate so rings and diamonds can never strike through the glyphs, and if an
-// anomaly diamond sits inside the label's span the label steps sideways clear.
-// Screen-space guard: a label whose centre would fall outside the playfield
-// is skipped outright (never a clipped fragment at the frame edge), and its
-// centre x is clamped so the full text stays in-frame.
-function drawLabel(ctx, state, text, x, y, font, color) {
+// Label plate geometry (Rev 5): shared by drawLabel and the trail clipper so
+// the ribbon can never strike through a plate. Returns the world-space plate
+// rect {lx, x0, y0, x1, y1} and the adjusted centre lx, or null when the
+// label is skipped (off-frame vertically). Placement mirrors drawLabel
+// exactly: site-diamond nudge, screen clamp, world-space plate.
+// Rev 6: secondary cover payouts (IOLANTHE, HALCYON, KETH) get a smaller,
+// dimmer data line on the cover so the eye locks Ship → Trajectory →
+// AURIC instead of reading six equal payouts. Names stay full size. Used by
+// both drawWorld and labelPlateRects so clip rects match the drawn plates.
+const SECONDARY_COVER = ['iolanthe', 'halcyon', 'keth'];
+function worldLabelStyle(state, w) {
+  const dim = state.shot === 'cover-flight' && SECONDARY_COVER.includes(w.id);
+  return {
+    nameFont: 'bold 13px monospace',
+    dataFont: dim ? '10px monospace' : '11px monospace',
+    nameColor: w.discovered ? PALETTE.teal : '#e8ecf5',
+    dataColor: dim
+      ? (w.discovered ? 'rgba(63,224,197,0.55)' : 'rgba(200,210,230,0.5)')
+      : (w.discovered ? PALETTE.teal : 'rgba(200,210,230,0.8)'),
+  };
+}
+
+function labelPlate(ctx, state, text, x, y, font) {
   ctx.font = font;
   const w = ctx.measureText(text).width;
   const zoom = state.camera ? state.camera.zoom : 1;
@@ -271,19 +325,101 @@ function drawLabel(ctx, state, text, x, y, font, color) {
     }
   }
   const sc = w2s(state, lx, y);
-  if (sc.y < 70 || sc.y > 700) return lx;
+  if (sc.y < 70 || sc.y > 700) return null;
   const halfW = (w / 2) * zoom;
   sc.x = Math.min(Math.max(sc.x, 12 + halfW), 1006 - halfW);
   const cam = state.camera;
   if (cam) lx = cam.cx + (sc.x - 506) / cam.zoom;
   else lx = sc.x;
+  return { lx, x0: lx - w / 2 - 5, y0: y - 12, x1: lx + w / 2 + 5, y1: y + 5 };
+}
+
+function drawLabel(ctx, state, text, x, y, font, color) {
+  const p = labelPlate(ctx, state, text, x, y, font);
+  if (!p) return x;
   ctx.fillStyle = 'rgba(7,11,20,0.82)';
-  ctx.fillRect(lx - w / 2 - 5, y - 12, w + 10, 17);
+  ctx.fillRect(p.x0, p.y0, p.x1 - p.x0, p.y1 - p.y0);
   ctx.fillStyle = color;
   ctx.textAlign = 'center';
-  ctx.fillText(text, lx, y);
+  ctx.fillText(text, p.lx, y);
   ctx.textAlign = 'left';
-  return lx;
+  return p.lx;
+}
+
+// Rev 5: every world label plate as a world-space rect (name + data), with
+// the trail's half-width as margin — same placement branches as drawWorld.
+// The drift ribbon is clipped against these so it passes BEHIND the plates
+// instead of grazing their edges (cover: the ribbon crossed THALE's
+// "✓ ◆ 320 DATA" plate at world (270,398)).
+// Rev 7: anomaly site diamonds + discovered-site label plates are appended
+// here too, mirroring drawSites exactly (screen guard, banner shift, ship
+// shift) — Rev 6's probe missed the IRON BLOOM collision because the clip
+// set held only world plates, so the hero arc sliced the diamond and the
+// "✓ IRON BLOOM" label. Both drawTrail and the trajectory clip use this
+// one set, so every stroke passes BEHIND every plate and diamond.
+function labelPlateRects(ctx, state) {
+  const rects = [];
+  const M = 8; // margin: trail half-width (4.5) + slack
+  const push = (text, x, y, font) => {
+    const p = labelPlate(ctx, state, text, x, y, font);
+    if (p) rects.push({ x0: p.x0 - M, y0: p.y0 - M, x1: p.x1 + M, y1: p.y1 + M });
+  };
+  for (const w of state.sector.worlds) {
+    const c = w2s(state, w.x, w.y);
+    const zoom = state.camera ? state.camera.zoom : 1;
+    const rScreen = w.r * zoom;
+    if (c.x < -rScreen || c.x > 1020 + rScreen || c.y < 66 - rScreen || c.y > 700 + rScreen) continue;
+    const labelX = state.shot === 'outer-core' && w.id === 'sable' ? w.x - 55 : w.x;
+    const nameScreenY = w2s(state, w.x, w.y - w.r - 10).y;
+    const dataScreenY = w2s(state, w.x, w.y + w.r + 38).y;
+    const mark = w.discovered ? '✓ ' : '';
+    const name = w.name;
+    const data = `${mark}${BIOME_GLYPH[w.biome]} ${w.data} DATA`;
+    const st = worldLabelStyle(state, w);
+    if (nameScreenY < 84) {
+      push(name, labelX, w.y + w.r + 16, st.nameFont);
+      push(data, labelX, w.y + w.r + 32, st.dataFont);
+    } else if (dataScreenY > 688) {
+      push(data, labelX, w.y - w.r - 10, st.dataFont);
+      push(name, labelX, w.y - w.r - 26, st.nameFont);
+    } else {
+      push(name, labelX, w.y - w.r - 10, st.nameFont);
+      push(data, labelX, w.y + w.r + 38, st.dataFont);
+    }
+  }
+  // Anomaly sites: diamond (rotated 10x10 square -> half-diagonal ~7.07)
+  // for every in-frame site, plus the discovered-site label plate.
+  // Placement mirrors drawSites exactly so clip rects match drawn plates.
+  const zoom = state.camera ? state.camera.zoom : 1;
+  for (const s of state.sector.sites) {
+    const sc = w2s(state, s.x, s.y);
+    if (sc.y + 8 > 700 || sc.y - 8 < 66 || sc.x + 8 > 1020 || sc.x - 8 < 0) continue;
+    let dyWorld = 0;
+    if (state.banner && sc.y < 122) dyWorld = (122 - sc.y) / zoom;
+    const sx = s.x;
+    const sy = s.y + dyWorld;
+    // Diamond margin MD=6 (not M=8): the diamond is a rotated 10x10 square,
+    // so its axis-aligned bounding box over-covers the corners — M=8 hid
+    // the arc where it passed 17+ units from the diamond centre (Rev 7
+    // probe: a 24% hidden run on the cover). The diamond's true extent is
+    // ±7.07 and the widest stroke is 4.5 half-width, so ±13.07 still covers
+    // diamond + glow with 1.5 slack and zero overlap is preserved.
+    const MD = 6;
+    rects.push({ x0: sx - 7.1 - MD, y0: sy - 7.1 - MD, x1: sx + 7.1 + MD, y1: sy + 7.1 + MD });
+    if (s.discovered) {
+      const label = '✓ ' + s.name.toUpperCase();
+      ctx.font = '10px monospace';
+      const w = ctx.measureText(label).width;
+      let lx = sx;
+      let ly = sy + 20;
+      if (Math.hypot(state.ship.x - lx, state.ship.y - ly) < 90) {
+        lx = sx - 70;
+        ly = sy + 4;
+      }
+      rects.push({ x0: lx - w / 2 - 4 - M, y0: ly - 10 - M, x1: lx + w / 2 + 4 + M, y1: ly + 5 + M });
+    }
+  }
+  return rects;
 }
 
 function drawWorld(ctx, state, w, index) {
@@ -339,8 +475,9 @@ function drawWorld(ctx, state, w, index) {
   // body when the data line would leave the bottom. A world whose disc is
   // itself off-frame gets no labels — they would float detached at the edge.
   const mark = w.discovered ? '✓ ' : '';
-  const nameColor = w.discovered ? PALETTE.teal : '#e8ecf5';
-  const dataColor = w.discovered ? PALETTE.teal : 'rgba(200,210,230,0.8)';
+  const st = worldLabelStyle(state, w);
+  const nameColor = st.nameColor;
+  const dataColor = st.dataColor;
   const c = w2s(state, w.x, w.y);
   const zoom = state.camera ? state.camera.zoom : 1;
   const rScreen = w.r * zoom;
@@ -353,15 +490,15 @@ function drawWorld(ctx, state, w, index) {
   const nameScreenY = w2s(state, w.x, w.y - w.r - 10).y;
   const dataScreenY = w2s(state, w.x, w.y + w.r + 38).y;
   if (nameScreenY < 84) {
-    drawLabel(ctx, state, w.name, labelX, w.y + w.r + 16, 'bold 13px monospace', nameColor);
-    drawLabel(ctx, state, `${mark}${BIOME_GLYPH[w.biome]} ${w.data} DATA`, labelX, w.y + w.r + 32, '11px monospace', dataColor);
+    drawLabel(ctx, state, w.name, labelX, w.y + w.r + 16, st.nameFont, nameColor);
+    drawLabel(ctx, state, `${mark}${BIOME_GLYPH[w.biome]} ${w.data} DATA`, labelX, w.y + w.r + 32, st.dataFont, dataColor);
   } else if (dataScreenY > 688) {
-    drawLabel(ctx, state, `${mark}${BIOME_GLYPH[w.biome]} ${w.data} DATA`, labelX, w.y - w.r - 10, '11px monospace', dataColor);
-    drawLabel(ctx, state, w.name, labelX, w.y - w.r - 26, 'bold 13px monospace', nameColor);
+    drawLabel(ctx, state, `${mark}${BIOME_GLYPH[w.biome]} ${w.data} DATA`, labelX, w.y - w.r - 10, st.dataFont, dataColor);
+    drawLabel(ctx, state, w.name, labelX, w.y - w.r - 26, st.nameFont, nameColor);
   } else {
-    drawLabel(ctx, state, w.name, labelX, w.y - w.r - 10, 'bold 13px monospace', nameColor);
+    drawLabel(ctx, state, w.name, labelX, w.y - w.r - 10, st.nameFont, nameColor);
     // Data line sits 38px below the body so the scan ring clears the biome glyph.
-    drawLabel(ctx, state, `${mark}${BIOME_GLYPH[w.biome]} ${w.data} DATA`, labelX, w.y + w.r + 38, '11px monospace', dataColor);
+    drawLabel(ctx, state, `${mark}${BIOME_GLYPH[w.biome]} ${w.data} DATA`, labelX, w.y + w.r + 38, st.dataFont, dataColor);
   }
 }
 
@@ -419,7 +556,19 @@ function drawSites(ctx, state) {
 function drawTrail(ctx, state) {
   const ship = state.ship;
   if (state.trail.length < 2) return;
+  // Rev 5: clip the ribbon against the label plates — a segment whose
+  // midpoint or either end falls inside a plate rect is skipped, so the
+  // ribbon reads as passing BEHIND the plate instead of grazing its glyphs.
+  const plates = labelPlateRects(ctx, state);
+  const inPlate = (x, y) => plates.some((r) => x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1);
+  const skip = new Array(state.trail.length).fill(false);
   for (let i = 1; i < state.trail.length; i += 1) {
+    const a = state.trail[i - 1];
+    const b = state.trail[i];
+    skip[i] = inPlate((a.x + b.x) / 2, (a.y + b.y) / 2) || inPlate(a.x, a.y) || inPlate(b.x, b.y);
+  }
+  for (let i = 1; i < state.trail.length; i += 1) {
+    if (skip[i]) continue;
     const f = i / state.trail.length;
     ctx.strokeStyle = `rgba(242,184,75,${(f * 0.5).toFixed(3)})`;
     ctx.lineWidth = 3 + f * 6;
@@ -429,6 +578,7 @@ function drawTrail(ctx, state) {
     ctx.stroke();
   }
   for (let i = 1; i < state.trail.length; i += 1) {
+    if (skip[i]) continue;
     const f = i / state.trail.length;
     ctx.strokeStyle = `rgba(63,224,197,${(f * 0.95).toFixed(3)})`;
     ctx.lineWidth = 1.5 + f * 3;
@@ -438,6 +588,7 @@ function drawTrail(ctx, state) {
     ctx.stroke();
   }
   for (let i = 1; i < state.trail.length; i += 1) {
+    if (skip[i]) continue;
     const f = i / state.trail.length;
     ctx.strokeStyle = `rgba(220,255,245,${(f * 0.8).toFixed(3)})`;
     ctx.lineWidth = 1;
@@ -530,35 +681,109 @@ function drawShip(ctx, state) {
     let px = -ny;
     let py = nx;
     if (ship.vx * px + ship.vy * py < 0) { px = -px; py = -py; }
-    const bow = dist * 0.22;
+    // Rev 7: bow 0.32 -> 0.20 (Gemini: -0.08 inward toward the central star,
+    // then a further -0.04 from the probe: at 0.24 the arc still threaded
+    // IRON BLOOM's diamond clip rect, leaving a 24% hidden run; at 0.20 the
+    // arc clears the diamond entirely — min distance 16.3 vs the 15.1 clip
+    // reach — and the hidden run splits into the THALE plate (~3%, same
+    // occlusion Rev 6's audit already accepted) plus the IRON BLOOM plate
+    // (~8%). The clip in labelPlateRects() is the hard guarantee; the bow
+    // keeps the arc's hidden run short so it reads as passing BEHIND the
+    // labels, not as a broken arc.
+    const bow = dist * 0.20;
     const cxp = (ship.x + tx) / 2 + px * bow;
     const cyp = (ship.y + ty) / 2 + py * bow;
-    ctx.strokeStyle = 'rgba(63,224,197,0.9)';
-    ctx.lineWidth = 2.5;
-    ctx.setLineDash([8, 6]);
-    ctx.beginPath();
-    ctx.moveTo(ship.x, ship.y);
-    ctx.quadraticCurveTo(cxp, cyp, tx, ty);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = PALETTE.teal;
-    ctx.beginPath();
-    ctx.arc(tx, ty, 4, 0, 6.2832);
-    ctx.fill();
-    // Label at t = 0.5 of the spline, centred, clamped inside the playfield
-    // and left of the Discovery Log rail (screen space, drawn after restore).
-    // Rev 3: t was 0.35, which put the pill on top of VESSA's disc under the
-    // 1.5x cover camera; the spline midpoint sits in clear space in both
-    // zoomed shots.
-    const t = 0.5;
-    const mt = 1 - t;
-    const lx = mt * mt * ship.x + 2 * mt * t * cxp + t * t * tx;
-    const ly = mt * mt * ship.y + 2 * mt * t * cyp + t * t * ty;
-    const text = `→ ${pv.target.name}  ${pv.directCost} FUEL · ${pv.directEta}s`;
-    const s = w2s(state, lx, ly);
-    state._trajLabel = { x: s.x, y: s.y, text };
+    // Rev 6: terminate the arc at the target's outer orbital rim
+    // (dist - (r + 14)) instead of the planet centre, and clip the strokes
+    // against the label plates — Rev 5's thickened arc braided over VESSA,
+    // sliced KETH, grazed THALE on the cover, and blobbed VARKESH's K/E on
+    // Shot 4 (probe-verified: VESSA disc -12.6, KETH disc -11.8, THALE plate
+    // hit at t=0.07, VARKESH plate hit at t=0.64). Quadratic subdivision
+    // (de Casteljau) at tEnd; the endpoint dot sits at the subdivided end,
+    // never on a disc or a name.
+    const curvePt = (t) => {
+      const mt = 1 - t;
+      return {
+        x: mt * mt * ship.x + 2 * mt * t * cxp + t * t * tx,
+        y: mt * mt * ship.y + 2 * mt * t * cyp + t * t * ty,
+      };
+    };
+    const rim = pv.target.r + 14;
+    let tEnd = 0;
+    if (dist > rim) {
+      // Largest t with |curve(t) - target| >= rim: full 101-point scan for
+      // the last such t, then 24 bisection steps on the 0.01 tail.
+      let lo = 0;
+      for (let i = 0; i <= 100; i += 1) {
+        const t = i / 100;
+        const p = curvePt(t);
+        if (Math.hypot(p.x - tx, p.y - ty) >= rim) lo = t;
+      }
+      let hi = Math.min(1, lo + 0.01);
+      for (let i = 0; i < 24; i += 1) {
+        const mid = (lo + hi) / 2;
+        const p = curvePt(mid);
+        if (Math.hypot(p.x - tx, p.y - ty) >= rim) lo = mid; else hi = mid;
+      }
+      tEnd = lo;
+    }
+    if (tEnd > 0.02) {
+      // Subdivided control + end (de Casteljau at tEnd).
+      const c1x = ship.x + (cxp - ship.x) * tEnd;
+      const c1y = ship.y + (cyp - ship.y) * tEnd;
+      const e = curvePt(tEnd);
+      // Clip against the label plates (even-odd: playfield minus plates) so
+      // no dash or glow pixel can strike a glyph, whatever the route.
+      const plates = labelPlateRects(ctx, state);
+      const clip = new Path2D();
+      clip.rect(-4000, -4000, 9000, 9000);
+      for (const r of plates) clip.rect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
+      ctx.save();
+      ctx.clip(clip, 'evenodd');
+      ctx.strokeStyle = 'rgba(63,224,197,0.25)';
+      ctx.lineWidth = 9;
+      ctx.setLineDash([10, 7]);
+      ctx.beginPath();
+      ctx.moveTo(ship.x, ship.y);
+      ctx.quadraticCurveTo(c1x, c1y, e.x, e.y);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(63,224,197,0.9)';
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.moveTo(ship.x, ship.y);
+      ctx.quadraticCurveTo(c1x, c1y, e.x, e.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = PALETTE.teal;
+      ctx.beginPath();
+      ctx.arc(e.x, e.y, 6, 0, 6.2832);
+      ctx.fill();
+      ctx.restore();
+      // Label at t = 0.5 of the spline, centred, clamped inside the playfield
+      // and left of the Discovery Log rail (screen space, drawn after restore).
+      // Rev 3: t was 0.35, which put the pill on top of VESSA's disc under the
+      // 1.5x cover camera; the spline midpoint sits in clear space in both
+      // zoomed shots. Rev 6: 17px bold so the route-cost decision survives
+      // 768x480 and thumbnail scale (Rev 5's 12px pill collapsed to ~2.5px).
+      // Rev 7: the pill is offset 150px LEFT of the arc point into open dark
+      // space (below SCAN 45% on the cover, clear of the pulsar jets on
+      // Shot 4) with a hairline leader tick back to the arc — Rev 6's pill
+      // sat ON the dashes and occluded its own hero arc on both zoomed
+      // shots, so the glowing teal arc now runs unbroken Vane-04 -> rim.
+      const t = Math.min(0.5, tEnd * 0.6);
+      const mt = 1 - t;
+      const lx = mt * mt * ship.x + 2 * mt * t * cxp + t * t * tx;
+      const ly = mt * mt * ship.y + 2 * mt * t * cyp + t * t * ty;
+      const text = `→ ${pv.target.name}  ${pv.directCost} FUEL · ${pv.directEta}s`;
+      const s = w2s(state, lx, ly);
+      state._trajLabel = { x: s.x - 150, y: s.y + 8, text, leaderX: s.x, leaderY: s.y };
+    }
   }
 }
+
+// Rev 5: drawMicroGrazes DELETED — its 10 diagonal dust streaks sliced the
+// ✓ of "✓ FROZEN CHOIR II" on the cover (Gemini Rev 4 audit, verified
+// regression). Speed/depth now comes from the bold trajectory spline alone.
 
 function drawScan(ctx, state) {
   const scan = state.scan;
@@ -733,6 +958,22 @@ function drawScreenTag(ctx, tag, color, font) {
     x = Math.min(Math.max(x, 12), 1006 - w);
   }
   y = Math.min(Math.max(y, 86), 690);
+  // Rev 7: optional hairline leader tick from the pill's edge to a point in
+  // the scene (the trajectory pill's arc point) — drawn first so the pill
+  // plate caps the tick's start. Used by the offset trajectory pill.
+  if (tag.leaderX !== undefined && tag.leaderY !== undefined) {
+    const right = tag.centered ? x + w / 2 : x + w;
+    const left = tag.centered ? x - w / 2 : x;
+    const ex = tag.leaderX >= x ? right : left;
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = 0.8;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(ex, y - 2);
+    ctx.lineTo(tag.leaderX, tag.leaderY);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
   ctx.fillStyle = 'rgba(7,11,20,0.88)';
   ctx.fillRect(tag.centered ? x - w / 2 : x, y - 13, w, 22);
   ctx.strokeStyle = color;
@@ -811,7 +1052,8 @@ export function drawSpace(ctx, state) {
 
   // Screen-space tags (never scaled by the camera).
   if (state._trajLabel) {
-    drawScreenTag(ctx, { ...state._trajLabel, centered: true }, PALETTE.teal, 'bold 12px monospace');
+    // Rev 6: 17px bold — the Rev 5 12px pill collapsed to ~2.5px at 250px.
+    drawScreenTag(ctx, { ...state._trajLabel, centered: true }, PALETTE.teal, 'bold 17px monospace');
   }
   if (state._scanLabel) {
     ctx.font = 'bold 12px monospace';

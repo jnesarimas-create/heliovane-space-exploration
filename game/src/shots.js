@@ -108,10 +108,16 @@ function stageCoverFlight(state) {
     y: thale.y,
     text: 'ECHO: PRISM GATE → SLIPSTREAM -60% FUEL',
   };
-  // Preview aims at the chart target (VARKESH, fix d) — spline + clamped label.
-  state.chartTarget = 'varkesh';
+  // Preview aims at the chart target (AURIC, Rev 6) — the re-routed hero
+  // arc runs down-right from Vane-04 to the ringed giant, clear of
+  // THALE/VESSA/KETH and the Slipstream lane. Spline + clamped label.
+  state.chartTarget = 'auric';
   state.preview = predictTrajectory(state, 90);
   setMissionClock(state, 245);
+  // Rev 4 fuel-scarcity staging: the cover flight is mid-mission on 64 FUEL —
+  // enough to thrust, low enough that the route math matters. Pinned after
+  // every burn (thrust + sweeps + scan) so the staged HUD numeral is exact.
+  state.ship.fuel = 64;
   // Rev 3 cover camera (fix a): ~1.5x on the midpoint of Vane-04 and AURIC,
   // so the ringed golden giant anchors the lower frame while THALE + VESSA
   // anchor the top — Rev 2's 1.8x ship-centred camera pushed AURIC off-screen
@@ -155,6 +161,10 @@ function stageSectorChart(state) {
   state.ship.angle = Math.atan2(target.y - state.ship.y, target.x - state.ship.x);
   state.preview = predictTrajectory(state, 90);
   setMissionClock(state, 198);
+  // Rev 4 fuel-scarcity staging: 41 FUEL at the chart — the DIRECT −38 burn
+  // would leave 3 FUEL, so the golden slipstream detour (−15) is the only
+  // survivable route. The route decision is the shot.
+  state.ship.fuel = 41;
   state.lastDiscovery = 'sable';
 }
 
@@ -189,6 +199,9 @@ function stageSurfaceRover(state) {
     stepSurface(state, input, DT);
   }
   setMissionClock(state, 172);
+  // Rev 4 fuel-scarcity staging: 54 FUEL — the ship is parked in orbit with
+  // a workable reserve while the rover spends PWR/O2 on the surface.
+  state.ship.fuel = 54;
   state.lastDiscovery = 'iolanthe';
 }
 
@@ -249,6 +262,10 @@ function stageOuterCore(state) {
   state.chartTarget = 'varkesh';
   state.preview = predictTrajectory(state, 90);
   setMissionClock(state, 96);
+  // Rev 4 fuel-scarcity staging: 29 FUEL at the outer core — below the 30
+  // threshold, so the HUD shows the LOW FUEL warning on this shot. The
+  // breakthrough is bought with the last of the tank.
+  state.ship.fuel = 29;
   // Local zoomed flight camera (fix g): 2x centred BETWEEN the ship and
   // VARKESH, so both heroes sit in-frame with clear space around each.
   state.camera = {
